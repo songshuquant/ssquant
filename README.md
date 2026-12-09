@@ -4,7 +4,7 @@ SSQuant（松鼠Quant）是面向中国期货市场的 Python 量化交易框架
 
 它不是只做历史回测的 toy project，而是围绕期货交易的真实工程问题设计：连续合约、复权、换月、保证金、手续费、滑点、CTP 下单、Tick/K 线数据、SIMNOW 验证、实盘运行和回测报告。
 
-当前版本：v0.4.6
+当前版本：v0.4.7
 Python：3.9 - 3.14
 License：MIT
 

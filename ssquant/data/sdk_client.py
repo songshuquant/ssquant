@@ -62,17 +62,35 @@ def close_sdk_clients():
 atexit.register(close_sdk_clients)
 
 
+def _is_strictly_closed_historical(end_date, start_time, end_time, preload) -> bool:
+    """Only allow SDK local cache for strictly past calendar-day historical ranges."""
+    if preload or start_time or end_time or not end_date:
+        return False
+    from datetime import datetime, timedelta, timezone
+    try:
+        parsed = datetime.strptime(str(end_date).strip(), "%Y-%m-%d").date()
+    except ValueError:
+        return False
+    today_cst = datetime.now(timezone(timedelta(hours=8))).date()
+    return parsed < today_cst
+
+
 def history_frame(symbol, period, *, username=None, password=None, preload=False,
                   start_date=None, end_date=None, start_time=None, end_time=None,
-                  limit=None):
+                  limit=None, cache=None):
     """Return raw SDK records as the framework's datetime-indexed DataFrame."""
     import pandas as pd
     from ssquantdata import InvalidServerResponseError
 
+    use_cache = (
+        _is_strictly_closed_historical(end_date, start_time, end_time, preload)
+        if cache is None
+        else bool(cache)
+    )
     result = get_sdk_client(username, password).futures.history(
         symbol, period, start_date=start_date, end_date=end_date,
         start_time=start_time, end_time=end_time, limit=limit,
-        preload=preload, cache=False,
+        preload=preload, cache=use_cache,
     )
     if result.status != 'ok':
         raise InvalidServerResponseError(result.message)

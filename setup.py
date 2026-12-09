@@ -21,12 +21,12 @@ else:
         'pandas>=1.3.0',
         'numpy>=1.20.0',
         'requests>=2.25.0',
-        'ssquantdata>=0.1.3,<0.2',
+        'ssquantdata>=0.1.6,<0.2',
     ]
 
 setup(
     name='ssquant',
-    version='0.4.6',
+    version='0.4.7',
     author='SSQuant Team',
     author_email='339093103@qq.com',
     description='专业的期货CTP量化交易框架',
