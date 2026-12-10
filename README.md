@@ -57,6 +57,18 @@ RunMode.REAL_TRADING   # CTP 实盘
 
 ---
 
+## v0.4.7 更新重点
+
+v0.4.7 聚焦远程行情长连接稳定性、历史批量查询带宽与缓存边界安全，配合已上线的 DataServer 生产新链路（Route B R4 + 瘦身批量历史接口）使用：
+
+- **升级官方 SDK 依赖至 `ssquantdata>=0.1.6,<0.2`**：同步与异步实时 WebSocket 支持服务端 `reauth_v1` 连接内无缝续期（令牌到期前主动续期、零断线）及网络短暂中断后的 `resume_kline_v1` 按序号核验补齐；同时新增 `120M -> 2H`、`240M -> 4H` 周期别名归一。
+- **严格闭区间历史批量缓存保护**：`ssquant/data/sdk_client.py` 新增 `_is_strictly_closed_historical` 校验，仅对已严格收盘的历史闭区间（`end < 今日前一日`）且全部数据源 `status == "ok"` 时启用同步批量缓存，杜绝当日/未收线区间误缓存造成脏尾数据。
+- **降低批量历史流量开销**：配合服务端瘦身后的批量历史响应与闭区间缓存，重复拉取历史 K 线的下载流量与耗时大幅下降。
+
+详细 SDK 变更见 [SDK 0.1.6 说明](docs/ssquantdata-0.1.6.md)。
+
+---
+
 ## v0.4.6 最重要的变化
 
 v0.4.6 的关键变化不是新增一个普通功能，而是建立价格双轨制：策略使用复权价格保持连续性，回测指标通过映射后的真实价格计算。
@@ -117,21 +129,21 @@ SSQuant 支持两种数据模式。
 
 适合 quant789 松鼠俱乐部会员使用。
 
-远程行情和会员鉴权统一使用官方 `ssquantdata>=0.1.3,<0.2` SDK：历史查询、实盘预加载和实时 K 线共享账号会话，由 SDK 管理 Bearer 登录、HTTP 令牌续期、限流和数据缺口检查。原始价量、订单流及其覆盖字段保留；复权继续由框架在本地完成。0.1.3、0.1.4 均已发布，当前推荐 0.1.4。
+远程行情和会员鉴权统一使用官方 `ssquantdata>=0.1.6,<0.2` SDK：历史查询、实盘预加载和实时 K 线共享账号会话，由 SDK 管理 Bearer 登录、HTTP 令牌续期、限流和数据缺口检查。原始价量、订单流及其覆盖字段保留；复权继续由框架在本地完成。当前推荐升级至 **0.1.6**。
 
 在运行 SSQuant 的同一个 Python 环境中更新：
 
 ```bash
-python -m pip install --upgrade "ssquantdata[async,full]==0.1.4"
+python -m pip install --upgrade "ssquantdata[async,full]==0.1.6"
 ```
 
-版本说明：[SDK 0.1.3](docs/ssquantdata-0.1.3.md)、[SDK 0.1.4](docs/ssquantdata-0.1.4.md)。SDK 接受周/月线和自定义周期参数，不代表服务端均已实现。标准周期 `1M/5M/15M/30M/1H/1D` 以当前 capabilities 为准；月线在 2026-10-21 生产验收中返回 500，尚不能声明可用，不要用多个别名反复试错。
+版本说明：[SDK 0.1.3](docs/ssquantdata-0.1.3.md)、[SDK 0.1.4](docs/ssquantdata-0.1.4.md)、[SDK 0.1.6](docs/ssquantdata-0.1.6.md)。SDK 接受周/月线和自定义周期参数（含 `60M -> 1H`、`120M -> 2H`、`240M -> 4H` 归一），具体可用周期以服务端 `capabilities` 为准；月线尚未通过生产验收，不要用多个别名反复试错。
 
 可使用 SDK 的 `SSQUANTDATA_USERNAME` / `SSQUANTDATA_PASSWORD` 环境变量，也可沿用下面的框架账号配置；明确传给查询函数的账号优先。SDK 默认使用 HTTPS/WSS，旧的 `data_server.api_url`、`ws_url` 和 `fallback_servers` 配置需要删除。自建测试服务应通过 `data_server={'sdk_config': {...}}` 传入 SDK `ClientConfig` 配置，或使用 SDK 对应的环境变量。
 
-SDK 0.1.4 配合支持 `resume_kline_v1` 的服务端，可在换令牌或短暂断线后按原序号补发。框架在恢复期间暂停 K 线和 Tick 驱动的策略回调，先更新全部订阅缓存；收到完整性核验通过的 `RecoveryEvent` 后，等待新的实时触发再继续，不补执行历史交易信号。0.1.4 已发布，但配套服务端候选尚未部署；仅更新框架或 SDK 不等于生产服务端已支持补发。
+生产服务端（DataServer Route B R4）现已上线支持 `reauth_v1` 与 `resume_kline_v1`：SDK 0.1.6 在令牌到期前优先在原连接内无缝续期（零断线）；若遇短暂网络断线，则按原 `stream_id` 和频道序号核验补发。框架在恢复期间暂停 K 线和 Tick 驱动的策略回调，先更新全部订阅缓存；收到完整性核验通过的 `RecoveryEvent` 后，等待新的实时触发再继续，不补执行历史交易信号。
 
-旧服务端、消息超出补发保留范围、序号缺口、服务重启及队列溢出仍会停止整个实时流和适配器策略，并报告失败原因。SDK 0.1.3 仍沿用这个终止规则。历史预加载不能证明断线期间事件齐全；不可恢复时应核对并重建数据状态后再重新启动。旧的自动换地址重连参数不控制 SDK。
+旧服务端、消息超出补发保留范围、序号缺口、服务重启及队列溢出仍会严格停止整个实时流和适配器策略，并报告失败原因（遇旧版服务端时 SDK 会自动降级，不盲目重连）。历史预加载不能证明断线期间事件齐全；不可恢复时应核对并重建数据状态后再重新启动。旧的自动换地址重连参数不控制 SDK。
 
 本次迁移覆盖远程行情与会员鉴权；交易合约参数、手续费/保证金、主次力元数据及 AKShare 交易日历保留原有来源。
 
@@ -502,11 +514,30 @@ AI 生成策略时，也应该优先模仿这些示例的结构：`initialize(ap
 | 配置生成 | `ssquant/config/config_helpers.py` |
 | 默认配置 | `ssquant/config/trading_config.py` |
 | AI Agent | `ai_agent/` |
+| SDK 0.1.6 说明 | `docs/ssquantdata-0.1.6.md` |
 | v0.4.6 更新日志 | `046.MD` |
 
 ---
 
-## 升级到 v0.4.6
+## 升级指南
+
+### 从 v0.4.6 升级到 v0.4.7
+
+v0.4.7 保持策略接口与配置完全兼容，升级只需同步代码并更新 `ssquantdata`：
+
+```bash
+git pull origin main
+python -m pip install --upgrade "ssquantdata[async,full]==0.1.6"
+python -m pip install -e .
+```
+
+验证版本：
+
+```bash
+python -c "import ssquant, ssquantdata; print('ssquant:', ssquant.__version__, 'ssquantdata:', ssquantdata.__version__)"
+```
+
+### 从 v0.4.5 升级到 v0.4.6+
 
 建议分阶段升级：
 
